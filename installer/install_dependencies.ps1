@@ -7,11 +7,11 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $logPath = Join-Path $env:TEMP 'CarrierSchedulePC-setup.log'
 $failures = [System.Collections.Generic.List[string]]::new()
-$pythonVersion = '3.12.16'
+$pythonVersion = '3.14.10'
 $releaseTag = '20261124'
-$archiveName = 'cpython-3.12.16+20261124-x86_64-pc-windows-msvc-install_only.tar.gz'
+$archiveName = 'cpython-3.14.10+20261124-x86_64-pc-windows-msvc-install_only.tar.gz'
 $releaseBase = "https://github.com/astral-sh/python-build-standalone/releases/download/$releaseTag"
-$archiveUrl = "$releaseBase/cpython-3.12.16%2B20261124-x86_64-pc-windows-msvc-install_only.tar.gz"
+$archiveUrl = "$releaseBase/cpython-3.14.10%2B20261124-x86_64-pc-windows-msvc-install_only.tar.gz"
 $checksumsUrl = "$releaseBase/SHA256SUMS"
 $runtimeDir = Join-Path $InstallDir 'runtime\python'
 $pythonExe = Join-Path $runtimeDir 'python.exe'
@@ -45,7 +45,7 @@ try {
     Write-Host "Log: $logPath"
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-    $runtimeReady = Invoke-SetupStep -Name "Download, verify, and extract standalone CPython $pythonVersion" -Action {
+    $runtimeReady = Invoke-SetupStep -Name "Download, verify, and extract standalone CPython $pythonVersion x64" -Action {
         New-Item -ItemType Directory -Force -Path $downloadDir | Out-Null
         $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
         if (-not (Test-Path -LiteralPath $tar -PathType Leaf)) {
@@ -105,8 +105,8 @@ try {
         if ($versionExit -ne 0 -or ([string]$versionOutput).Trim() -ne "Python $pythonVersion") {
             throw "Expected Python $pythonVersion; got '$versionOutput' (exit $versionExit)."
         }
-        # The GUI's frozen-mode command resolver checks for 'py' first. Provide a local
-        # interpreter alias so its carrier subprocesses also use this app-local runtime.
+        # The frozen GUI resolver checks PATH for 'py'; this app-local alias ensures
+        # carrier subprocesses also use the standalone runtime, not a global Python.
         Copy-Item -LiteralPath $pythonExe -Destination (Join-Path $runtimeDir 'py.exe') -Force
     }
 
