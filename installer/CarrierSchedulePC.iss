@@ -11,8 +11,8 @@ DefaultDirName={localappdata}\Programs\CarrierSchedulePC
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesAllowed=x64os
+ArchitecturesInstallIn64BitMode=x64os
 OutputDir=..\dist-installer
 OutputBaseFilename=CarrierSchedulePC-Setup-{#MyAppVersion}
 Compression=lzma2
@@ -30,12 +30,13 @@ Source: "..\*.pyw"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\*.xlsx"; DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "..\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "install_dependencies.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "launch_carrier.vbs"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\BUILD_AND_INSTALL.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\CarrierSchedulePC"; Filename: "{app}\runtime\python\pythonw.exe"; Parameters: """{app}\Schedule_GUI.pyw"""; WorkingDir: "{app}"
-Name: "{autodesktop}\CarrierSchedulePC"; Filename: "{app}\runtime\python\pythonw.exe"; Parameters: """{app}\Schedule_GUI.pyw"""; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\CarrierSchedulePC"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\launch_carrier.vbs"" ""{app}"""; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\CarrierSchedulePC"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\launch_carrier.vbs"" ""{app}"""; WorkingDir: "{app}"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\runtime"
@@ -59,22 +60,12 @@ begin
 
     if not Exec(PowerShellPath, Params, ExpandConstant('{app}'), SW_SHOW,
       ewWaitUntilTerminated, ResultCode) then
-    begin
-      MsgBox('Không thể khởi chạy PowerShell để cài thành phần phụ thuộc. Cài đặt ứng dụng vẫn tiếp tục; hãy mở log để xem chi tiết.', mbError, MB_OK);
-      LogPath := ExpandConstant('{tmp}') + '\CarrierSchedulePC-setup.log';
-    end
+      MsgBox('Không thể khởi chạy PowerShell để cài thành phần phụ thuộc. Xem log trong %TEMP%.', mbError, MB_OK)
     else if ResultCode <> 0 then
-    begin
-      MsgBox('Các file ứng dụng đã được cài, nhưng có lỗi khi cài Python/thư viện/Chromium. Hãy xem log và khắc phục trước khi chạy ứng dụng.', mbError, MB_OK);
-    end;
+      MsgBox('Ứng dụng đã được chép nhưng phụ thuộc chưa hoàn tất. Xem log cài đặt trong %TEMP%.', mbError, MB_OK);
 
     if FileExists(LogPath) then
       Exec(ExpandConstant('{sys}\notepad.exe'), '"' + LogPath + '"',
         ExpandConstant('{app}'), SW_SHOW, ewNoWait, ResultCode);
   end;
-end;
-
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-begin
-  Result := '';
 end;
