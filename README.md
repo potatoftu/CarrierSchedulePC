@@ -44,11 +44,3 @@ Bản phát hành đóng gói bộ công cụ thu thập và cập nhật lịch
 3. Run `install_requirements.bat` to install required packages (and `py -m playwright install chromium` if needed).
 4. Launch `Schedule_GUI.pyw` or run scripts from the command line.
 ```[cite: 17, 18, 20]
-
----
-
-### Mẹo nhỏ khi tạo Release trên GitHub
-* Ở mục **Choose a tag**, đặt tên phiên bản rõ ràng (ví dụ `v1.0.0` hoặc `v2026.11.30`).
-* Khi bấm **Publish release**, GitHub tự tạo thêm file zip/tar.gz từ mã nguồn của tag đó — bạn có thể đính kèm thêm file `.zip` tự đóng gói của riêng mình vào khung **Attach binaries** nếu muốn người tải có đúng cấu trúc đóng gói mong muốn.
-
-Bạn dự định đặt tag phiên bản là gì (ví dụ `v1.0.0` hay theo ngày tháng) để mình chỉnh lại tiêu đề Release notes cho khớp?
