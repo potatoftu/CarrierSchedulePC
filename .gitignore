@@ -8,6 +8,7 @@ gui_settings.json
 gui_log.txt
 pending_updates.json
 zim_blocked.txt
+datadome_session.json
 backups/
 raw_*/
 *_profile/
