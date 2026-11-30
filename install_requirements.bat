@@ -3,7 +3,7 @@ setlocal
 title Install requirements - Carrier Schedule tools
 echo ============================================================
 echo  Installs: Python, Google Chrome, playwright, openpyxl,
-echo            pdfplumber and the Playwright Chromium browser.
+echo            pdfplumber, nodriver, beautifulsoup4 and the Playwright Chromium browser.
 echo  Needs internet. Uses winget (Windows 10/11).
 echo ============================================================
 echo.
@@ -51,8 +51,8 @@ if defined HAVE_CHROME (
 rem ---------- 3. Python packages ----------
 echo [3/5] Updating pip ...
 %PYCMD% -m pip install --upgrade pip --quiet --disable-pip-version-check
-echo [4/5] Installing playwright, openpyxl, pdfplumber ...
-%PYCMD% -m pip install --upgrade playwright openpyxl pdfplumber --disable-pip-version-check
+echo [4/5] Installing playwright, openpyxl, pdfplumber, nodriver, beautifulsoup4 ...
+%PYCMD% -m pip install --upgrade playwright openpyxl pdfplumber nodriver beautifulsoup4 --disable-pip-version-check
 if errorlevel 1 (
   echo.
   echo pip install failed - see the messages above.
@@ -72,7 +72,7 @@ if errorlevel 1 (
 
 rem ---------- check ----------
 echo.
-%PYCMD% -c "import playwright, openpyxl, pdfplumber; print('Check OK: playwright, openpyxl, pdfplumber can be imported')"
+%PYCMD% -c "import playwright, openpyxl, pdfplumber, nodriver, bs4; print('Check OK: playwright, openpyxl, pdfplumber, nodriver, beautifulsoup4 can be imported')"
 if errorlevel 1 (
   echo Check FAILED - one of the packages cannot be imported.
   pause
