@@ -1,46 +1,18 @@
-## CarrierSchedulePC — Release Notes
+## CarrierSchedulePC
 
-### Tổng quan
-Bản phát hành đóng gói bộ công cụ thu thập và cập nhật lịch trình hãng tàu vào các sheet tuyến trong file Excel (`Schedule_template.xlsx`), kèm giao diện điều khiển `Schedule_GUI.pyw`, script chạy hàng loạt `all.py` và tiện ích cài đặt/dọn dẹp.
+Ứng dụng Windows để thu thập và cập nhật lịch trình hãng tàu vào các sheet tuyến trong file Excel. Gồm giao diện `Schedule_GUI.pyw`, bộ script hãng tàu và workbook mẫu `Schedule_template.xlsx`.
 
-### Điểm nổi bật trong bản này
-* **Giao diện & điều phối thống nhất:**
-  * `Schedule_GUI.pyw` hỗ trợ chọn hãng tàu, POL/POD, khoảng tuần (`--weeks`), chế độ tuyến (direct / transshipment), tìm kiếm log và quản lý profile trình duyệt (bao gồm `cma_profile`).
-  * `all.py` chạy lần lượt các script hãng tàu và tổng hợp trạng thái từng hãng sau khi kết thúc.
-  * `schedule_common.py` xử lý chung việc lọc cửa sổ ngày, giữ lại lịch cũ/ngoài cửa sổ, bảo toàn dữ liệu cước/hiệu lực trên từng dòng tàu khi cập nhật, và khôi phục từ dữ liệu raw khi cần.
-* **Hỗ trợ đa hãng tàu & công cụ chụp dữ liệu:**
-  * Các script hãng tàu: `one.py`, `msk.py`, `emc.py`, `whl.py`, `matson.py`, `hede.py`, `msc.py`, `zim.py`, và `cma.py`.
-  * Các script hỗ trợ chụp/bóc tách dữ liệu: `capture_site.py`, `capture_cma.py`, `carrier_capture.py`.
-* **File mẫu, tài liệu & script tiện ích:**
-  * `Schedule_template.xlsx` và `Commands_cheat_sheet.xlsx`.
-  * `install_requirements.bat`, `clean_cache.bat`, `build_exe.bat`, `README.md`, `README_SETUP.txt`, và `.gitignore`.
+### Cài đặt trên máy mới
 
-### Hướng dẫn cài đặt nhanh
-1. Tải file `.zip` của bản release và giải nén vào một thư mục cố định (ví dụ: `C:\CarrierSchedulePC`).
-2. Cài đặt **Python 3** (nhớ chọn **Add Python to PATH**).
-3. Chạy `install_requirements.bat` để cài các thư viện phụ thuộc (và cài trình duyệt Playwright nếu cần bằng lệnh `py -m playwright install chromium`).
-4. Mở `Schedule_GUI.pyw` (hoặc chạy trực tiếp `py all.py` / từng script hãng tàu qua dòng lệnh).
+Tải `CarrierSchedulePC-Setup-1.0.0.exe` từ **Releases**, chạy installer và bấm **Next**. Installer tự cài Python riêng cho ứng dụng, thư viện cần thiết và Playwright Chromium; không cần người dùng cài Python hoặc winget trước. Cần Windows 10/11 64-bit và kết nối Internet trong lúc cài.
 
-### Lưu ý khi sử dụng công khai
-* File `.zip` đóng gói từ mã nguồn sạch sẽ, không kèm thư mục cache trình duyệt (`*_profile`, `browser_profile`), thư mục dữ liệu tạm (`raw_*`), thư mục build (`build/`, `dist/`) hay file phiên đăng nhập/cookie cá nhân.
-* Với các hãng có cơ chế bảo vệ truy cập hoặc yêu cầu tương tác trình duyệt, hãy chạy ở chế độ hiển thị trình duyệt và thao tác xác minh khi cần.
-```[cite: 17, 18, 20]
+Hướng dẫn build installer và lưu ý sao lưu/cập nhật nằm trong [`BUILD_AND_INSTALL.md`](BUILD_AND_INSTALL.md). File installer phải được build bằng Inno Setup 6 trên Windows x64 và thử trên máy Windows sạch trước khi phát hành.
 
----
+### Thành phần
 
-### Bản tiếng Anh gọn (tùy chọn đăng song song)
+- Giao diện và điều phối: `Schedule_GUI.pyw`, `all.py`, `schedule_common.py`.
+- Hãng tàu: ONE, MSK, EMC, WHL, MATSON, HEDE, MSC, ZIM và CMA.
+- Công cụ chụp/bóc tách dữ liệu: `capture_site.py`, `capture_cma.py`, `carrier_capture.py`.
+- Workbook mẫu: `Schedule_template.xlsx`; bảng lệnh: `Commands_cheat_sheet.xlsx`.
 
-```markdown
-## CarrierSchedulePC — Release Notes
-
-### Highlights
-* **GUI & Runner:** `Schedule_GUI.pyw`, `all.py`, and `schedule_common.py` for running carrier schedule updates, filtering routes/time windows, and writing results into `Schedule_template.xlsx`.
-* **Carriers & Capture Tools:** Scripts for `ONE`, `MSK`, `EMC`, `WHL`, `MATSON`, `HEDE`, `MSC`, `ZIM`, and `CMA`, along with `capture_site.py`, `capture_cma.py`, and `carrier_capture.py`.
-* **Templates & Helpers:** `Schedule_template.xlsx`, `Commands_cheat_sheet.xlsx`, `install_requirements.bat`, `clean_cache.bat`, `build_exe.bat`, `README.md`, `README_SETUP.txt`, and `.gitignore`.
-
-### Quick Start
-1. Download and extract the `.zip` archive to a dedicated folder (e.g., `C:\CarrierSchedulePC`).
-2. Install **Python 3** (with **Add Python to PATH** enabled).
-3. Run `install_requirements.bat` to install required packages (and `py -m playwright install chromium` if needed).
-4. Launch `Schedule_GUI.pyw` or run scripts from the command line.
-```[cite: 17, 18, 20]
+Một số website có thể yêu cầu mở trình duyệt và xác minh thủ công. Hãy sao lưu workbook trước khi chạy hoặc cập nhật phần mềm.

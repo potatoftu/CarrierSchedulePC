@@ -1,19 +1,23 @@
-# Build and install CarrierSchedulePC
+# Cài đặt CarrierSchedulePC trên Windows mới
 
-## Install on another Windows PC
+## Dành cho người dùng
 
-1. Extract the release ZIP to a writable folder (for example, `C:\CarrierSchedulePC`).
-2. Run `install_requirements.bat` once. It installs Python 3.12 if needed, installs the exact direct package versions listed in `requirements.txt`, and installs Playwright Chromium. Internet access is required.
-3. Run `Schedule_GUI.pyw`. You can also use `Schedule_GUI.exe` if it is included in the build output.
+1. Tải `CarrierSchedulePC-Setup-1.0.0.exe` từ mục **Releases** trên GitHub.
+2. Mở file installer, chọn thư mục cài đặt (hoặc giữ mặc định), rồi bấm **Next** đến khi hoàn tất.
+3. Giữ máy kết nối Internet trong lúc cài. Installer tự cài Python riêng cho ứng dụng, các thư viện trong `requirements.txt` và trình duyệt Chromium của Playwright; không yêu cầu cài Python/winget thủ công.
+4. Mở **CarrierSchedulePC** từ Start Menu. Có thể chọn tạo biểu tượng Desktop trong bước cài đặt.
 
-`requirements.txt` pins the direct Python dependencies used by the scripts. Their transitive dependencies are resolved by pip, so this is not a complete lockfile of every transitive package. To reproduce an entire environment byte-for-byte, generate and test a full lockfile in a dedicated Python 3.12 environment.
+Installer hiện dành cho Windows 10/11 64-bit. Các hãng tàu có thể yêu cầu Internet, Chrome/Chromium và đôi khi xác minh tương tác trong trình duyệt. Mỗi máy chỉ cần cài một lần; chạy lại installer để sửa/cập nhật chương trình.
 
-## Build the GUI distribution
+**Lưu ý dữ liệu:** workbook mẫu chỉ được chép khi chưa có file cùng tên, để tránh ghi đè lịch trình người dùng khi cập nhật. Sao lưu thư mục cài đặt hoặc workbook trước khi cập nhật. Khi gỡ ứng dụng, Python runtime riêng của ứng dụng được xóa; workbook, profile trình duyệt, log và dữ liệu chạy do người dùng tạo được giữ lại.
 
-On a Windows build machine with Python 3 and internet access, run `build_exe.bat`. It creates `dist\CarrierSchedulePC`, containing `Schedule_GUI.exe`, the carrier scripts, workbooks, and setup files. Distribute that folder as a ZIP; do not include local profile, cookie, log, raw-data, or backup folders.
+## Tạo file installer duy nhất
 
-**Important:** `Schedule_GUI.exe` is only a frozen GUI launcher, not a fully standalone application. The carrier scripts are separate Python files and are launched by the GUI using the installed Python interpreter. The target PC must run `install_requirements.bat` first. The Playwright browser, Chrome where needed, and network access are external requirements; this build does not bundle them.
+Trên máy Windows x64 dùng làm máy build:
 
-## Clear browser cache
+1. Cài **Inno Setup 6**.
+2. Mở `installer/CarrierSchedulePC.iss` bằng Inno Setup Compiler và chọn **Compile**.
+3. Lấy file tạo ra tại `dist-installer/CarrierSchedulePC-Setup-1.0.0.exe`.
+4. Thử cài file đó trên Windows VM sạch (không cài Python trước), kiểm tra mở GUI và chạy thử trước khi tải lên GitHub Releases.
 
-Run `clean_cache.bat` from the directory containing the profiles, or pass the work-folder path as its first argument. It defaults to the script's own directory, removes only named browser cache directories, and does not delete cookies or sessions. Close browser windows opened by the scripts first.
+Installer được tạo ra đóng gói chương trình và tự tải/cài Python 3.12.10 từ python.org sau khi người dùng bấm Next. Installer kiểm tra SHA-256 và chữ ký số của bộ cài Python trước khi chạy. Các package Python và Playwright Chromium được tải trong quá trình cài, do đó **file installer duy nhất vẫn cần Internet** và dung lượng tải về sau khi chạy có thể đáng kể. Hiện tại installer không đóng gói sẵn toàn bộ Python, thư viện và trình duyệt ngoại tuyến.
