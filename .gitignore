@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+*.exe
+gui_settings.json
+gui_log.txt
+pending_updates.json
+zim_blocked.txt
+backups/
+raw_*/
+*_profile/
+browser_profile/
