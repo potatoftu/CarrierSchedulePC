@@ -8,25 +8,6 @@ $ProgressPreference = 'SilentlyContinue'
 $logPath = Join-Path $env:TEMP 'CarrierSchedulePC-setup.log'
 Start-Transcript -Path $logPath -Append | Out-Null
 
-function Get-RegisteredPythonInstallDir {
-    $registryPaths = @(
-        'HKCU:\Software\Python\PythonCore\3.12\InstallPath',
-        'HKLM:\Software\Python\PythonCore\3.12\InstallPath',
-        'HKLM:\Software\WOW6432Node\Python\PythonCore\3.12\InstallPath'
-    )
-
-    foreach ($registryPath in $registryPaths) {
-        $key = Get-Item -LiteralPath $registryPath -ErrorAction SilentlyContinue
-        if ($null -ne $key) {
-            $registeredDir = $key.GetValue('')
-            if ($registeredDir) {
-                return [IO.Path]::GetFullPath([string]$registeredDir).TrimEnd('\')
-            }
-        }
-    }
-    return $null
-}
-
 function Test-PrivatePythonRuntime {
     param(
         [string]$PythonExe,
@@ -41,7 +22,28 @@ function Test-PrivatePythonRuntime {
     if ($LASTEXITCODE -ne 0) {
         return $false
     }
-    return ([string]$versionOutput).Trim() -eq "Python $ExpectedVersion"
+
+    return ([string]$versionOutput).Trim() -match ('^Python ' + [regex]::Escape($ExpectedVersion) + '([ .]|$)')
+}
+
+function Test-Download {
+    param(
+        [string]$Path,
+        [string]$ExpectedSha256
+    )
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return $false
+    }
+
+    $actualHash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualHash -ne $ExpectedSha256) {
+        Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        return $false
+    }
+
+    $signature = Get-AuthenticodeSignature -FilePath $Path
+    return ($signature.Status -eq 'Valid' -and $signature.SignerCertificate.Subject -match 'Python Software Foundation')
 }
 
 try {
@@ -53,68 +55,51 @@ try {
     $installerSha256 = '67b5635e80ea51072b87941312d00ec8927c4db9ba18938f7ad2d27b328b95fb'
     $runtimeDir = Join-Path $InstallDir 'runtime\python'
     $pythonExe = Join-Path $runtimeDir 'python.exe'
+    $pythonwExe = Join-Path $runtimeDir 'pythonw.exe'
     $downloadPath = Join-Path $env:TEMP 'CarrierSchedulePC-python-3.12.10-amd64.exe'
 
     New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
 
     if (-not (Test-PrivatePythonRuntime -PythonExe $pythonExe -ExpectedVersion $pythonVersion)) {
-        # A previous setup may have removed the private runtime files but left Python's
-        # per-user registration behind. In that case the installer can report success
-        # without restoring python.exe. Only uninstall that stale registration when it
-        # points to this application's private runtime; never remove another Python install.
-        $registeredDir = Get-RegisteredPythonInstallDir
-        $normalizedRuntimeDir = [IO.Path]::GetFullPath($runtimeDir).TrimEnd('\')
-        if ($registeredDir -and $registeredDir.Equals($normalizedRuntimeDir, [StringComparison]::OrdinalIgnoreCase)) {
-            Write-Host 'Removing the incomplete private Python registration before repairing it ...'
-            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            Invoke-WebRequest -Uri $installerUrl -OutFile $downloadPath -UseBasicParsing
-            $actualHash = (Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actualHash -ne $installerSha256) {
-                throw "Python installer checksum mismatch. Expected $installerSha256; got $actualHash. The downloaded file was rejected."
-            }
-            $signature = Get-AuthenticodeSignature -FilePath $downloadPath
-            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Python Software Foundation') {
-                throw 'The downloaded Python installer does not have a valid Python Software Foundation signature.'
-            }
-            $uninstall = Start-Process -FilePath $downloadPath -ArgumentList '/uninstall /quiet' -Wait -PassThru
-            if ($uninstall.ExitCode -ne 0) {
-                throw "Could not remove the incomplete private Python installation (exit code $($uninstall.ExitCode))."
-            }
-        }
+        Write-Host 'Python private runtime is missing or damaged; repairing it ...'
 
-        if (-not (Test-Path -LiteralPath $downloadPath -PathType Leaf)) {
+        if (-not (Test-Download -Path $downloadPath -ExpectedSha256 $installerSha256)) {
             Write-Host "Downloading Python $pythonVersion from python.org ..."
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             Invoke-WebRequest -Uri $installerUrl -OutFile $downloadPath -UseBasicParsing
         }
 
-        $actualHash = (Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($actualHash -ne $installerSha256) {
-            throw "Python installer checksum mismatch. Expected $installerSha256; got $actualHash. The downloaded file was rejected."
+        if (-not (Test-Download -Path $downloadPath -ExpectedSha256 $installerSha256)) {
+            throw 'The downloaded Python installer failed its checksum or Python Software Foundation signature validation.'
         }
 
-        $signature = Get-AuthenticodeSignature -FilePath $downloadPath
-        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Python Software Foundation') {
-            throw 'The downloaded Python installer does not have a valid Python Software Foundation signature.'
+        # Never invoke /uninstall: stale MSI registration can fail and is unrelated to
+        # this application's private runtime. A clean private TargetDir is more reliable.
+        if (Test-Path -LiteralPath $runtimeDir) {
+            Get-ChildItem -LiteralPath $runtimeDir -Force -ErrorAction SilentlyContinue |
+                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
         }
+        New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
 
-        Write-Host "Installing Python $pythonVersion into the application's private runtime ..."
-        $arguments = '/quiet InstallAllUsers=0 PrependPath=0 Include_launcher=0 Include_pip=1 Include_tcltk=1 Include_test=0 TargetDir="' + $runtimeDir + '"'
+        $arguments = '/quiet InstallAllUsers=0 PrependPath=0 Include_launcher=0 Include_pip=1 Include_tcltk=1 Include_test=0 Include_doc=0 Include_tools=0 TargetDir="' + $runtimeDir + '"'
         $process = Start-Process -FilePath $downloadPath -ArgumentList $arguments -Wait -PassThru
         if ($process.ExitCode -ne 0) {
             throw "Python installation failed with exit code $($process.ExitCode)."
         }
+
+        if (-not (Test-PrivatePythonRuntime -PythonExe $pythonExe -ExpectedVersion $pythonVersion)) {
+            throw "Python installer completed but '$pythonExe' is missing or reports the wrong version. No stale global Python installation was modified."
+        }
+
         Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
     }
     else {
         Write-Host "Using existing private runtime: Python $pythonVersion"
     }
 
-    if (-not (Test-PrivatePythonRuntime -PythonExe $pythonExe -ExpectedVersion $pythonVersion)) {
-        $registeredDir = Get-RegisteredPythonInstallDir
-        throw "Python installer completed but the expected private runtime was not usable at '$pythonExe'. Registered Python 3.12 location: '$registeredDir'. Check the setup log and retry the installer."
+    if (-not (Test-Path -LiteralPath $pythonwExe -PathType Leaf)) {
+        throw "Python runtime is incomplete: '$pythonwExe' was not found."
     }
-    Write-Host "Using Python $pythonVersion"
 
     $requirements = Join-Path $InstallDir 'requirements.txt'
     if (-not (Test-Path -LiteralPath $requirements -PathType Leaf)) {
