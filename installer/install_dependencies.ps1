@@ -24,9 +24,6 @@ function Invoke-SetupStep {
     Write-Host "`n--- $Name ---"
     try {
         & $Action
-        if ($LASTEXITCODE -ne 0) {
-            throw "Process returned exit code $LASTEXITCODE."
-        }
         Write-Host "OK: $Name"
         return $true
     }
@@ -49,10 +46,27 @@ try {
 
     $pythonInstallerReady = Invoke-SetupStep -Name 'Download and validate Python installer' -Action {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        if (-not (Test-Path -LiteralPath $downloadPath -PathType Leaf) -or
-            (Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $installerSha256) {
+        $downloadIsValid = $false
+        if (Test-Path -LiteralPath $downloadPath -PathType Leaf) {
+            try {
+                $existingHash = (Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash.ToLowerInvariant()
+                $existingSignature = Get-AuthenticodeSignature -FilePath $downloadPath
+                $downloadIsValid = ($existingHash -eq $installerSha256 -and
+                    $existingSignature.Status -eq 'Valid' -and
+                    $existingSignature.SignerCertificate.Subject -match 'Python Software Foundation')
+            }
+            catch {
+                $downloadIsValid = $false
+            }
+        }
+
+        if (-not $downloadIsValid) {
             Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
-            Invoke-WebRequest -Uri $installerUrl -OutFile $downloadPath -UseBasicParsing
+            Invoke-WebRequest -Uri $installerUrl -OutFile $downloadPath -UseBasicParsing -ErrorAction Stop
+        }
+
+        if (-not (Test-Path -LiteralPath $downloadPath -PathType Leaf)) {
+            throw "Python installer download did not create a file at '$downloadPath'."
         }
         $hash = (Get-FileHash -LiteralPath $downloadPath -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($hash -ne $installerSha256) {
@@ -66,11 +80,8 @@ try {
 
     if ($pythonInstallerReady) {
         $pythonInstallSucceeded = Invoke-SetupStep -Name "Install or repair Python $pythonVersion runtime" -Action {
-            # Keep optional feature selection stable: changing a feature from installed to
-            # excluded can make the Python Burn bundle uninstall that MSI feature and fail
-            # on machines with stale Windows Installer registration.
             $arguments = '/quiet InstallAllUsers=0 PrependPath=0 Include_launcher=0 Include_pip=1 Include_tcltk=1 Include_test=0 Include_doc=1 Include_tools=0 TargetDir="' + $runtimeDir + '"'
-            $process = Start-Process -FilePath $downloadPath -ArgumentList $arguments -Wait -PassThru
+            $process = Start-Process -FilePath $downloadPath -ArgumentList $arguments -Wait -PassThru -ErrorAction Stop
             if ($process.ExitCode -ne 0) {
                 throw "Python setup returned exit code $($process.ExitCode)."
             }
@@ -78,8 +89,9 @@ try {
                 throw "Python setup returned success but expected runtime file is missing: $pythonExe"
             }
             $versionOutput = & $pythonExe --version 2>&1
-            if ($LASTEXITCODE -ne 0 -or ([string]$versionOutput).Trim() -ne "Python $pythonVersion") {
-                throw "Expected Python $pythonVersion at $pythonExe; received '$versionOutput'."
+            $versionExitCode = $LASTEXITCODE
+            if ($versionExitCode -ne 0 -or ([string]$versionOutput).Trim() -ne "Python $pythonVersion") {
+                throw "Expected Python $pythonVersion at $pythonExe; received '$versionOutput' (exit $versionExitCode)."
             }
         }
     } else {
@@ -87,30 +99,45 @@ try {
         $failures.Add('Python runtime installation skipped because the installer download or validation failed.')
     }
 
-    if ($pythonInstallSucceeded -and (Test-Path -LiteralPath $pythonExe -PathType Leaf)) {
-        $requirements = Join-Path $InstallDir 'requirements.txt'
-        $packagesSucceeded = Invoke-SetupStep -Name 'Force reinstall pinned Python requirements' -Action {
-            if (-not (Test-Path -LiteralPath $requirements -PathType Leaf)) {
-                throw "Requirements file not found: $requirements"
-            }
-            & $pythonExe -m pip install --disable-pip-version-check --upgrade --force-reinstall --no-cache-dir -r $requirements
+    # Try downstream steps regardless of Python install status, as requested. They are
+    # independently logged; missing runtime is reported as an error instead of hidden.
+    $requirements = Join-Path $InstallDir 'requirements.txt'
+    $packagesSucceeded = Invoke-SetupStep -Name 'Force reinstall pinned Python requirements' -Action {
+        if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) {
+            throw "Python executable is unavailable: $pythonExe"
         }
+        if (-not (Test-Path -LiteralPath $requirements -PathType Leaf)) {
+            throw "Requirements file not found: $requirements"
+        }
+        & $pythonExe -m pip install --disable-pip-version-check --upgrade --force-reinstall --no-cache-dir -r $requirements
+        if ($LASTEXITCODE -ne 0) {
+            throw "pip returned exit code $LASTEXITCODE."
+        }
+    }
 
-        $chromiumSucceeded = Invoke-SetupStep -Name 'Install or overwrite Playwright Chromium' -Action {
-            & $pythonExe -m playwright install --force chromium
+    $chromiumSucceeded = Invoke-SetupStep -Name 'Install or overwrite Playwright Chromium' -Action {
+        if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) {
+            throw "Python executable is unavailable: $pythonExe"
         }
+        & $pythonExe -m playwright install --force chromium
+        if ($LASTEXITCODE -ne 0) {
+            throw "Playwright Chromium installation returned exit code $LASTEXITCODE."
+        }
+    }
 
-        $validationSucceeded = Invoke-SetupStep -Name 'Validate required imports' -Action {
-            & $pythonExe -c "import playwright, openpyxl, pdfplumber, nodriver, bs4; print('All required packages are available.')"
+    $validationSucceeded = Invoke-SetupStep -Name 'Validate required imports' -Action {
+        if (-not (Test-Path -LiteralPath $pythonExe -PathType Leaf)) {
+            throw "Python executable is unavailable: $pythonExe"
         }
+        & $pythonExe -c "import playwright, openpyxl, pdfplumber, nodriver, bs4; print('All required packages are available.')"
+        if ($LASTEXITCODE -ne 0) {
+            throw "Python import validation returned exit code $LASTEXITCODE."
+        }
+    }
 
-        if (-not (Test-Path -LiteralPath $pythonwExe -PathType Leaf)) {
-            $failures.Add("GUI runtime is missing: $pythonwExe")
-            Write-Host "ERROR: GUI runtime is missing: $pythonwExe" -ForegroundColor Red
-        }
-    } else {
-        $failures.Add('Python package installation, Chromium installation, and import validation were skipped because the private Python runtime is unavailable.')
-        Write-Host 'Python-dependent steps skipped because the private Python runtime is unavailable.' -ForegroundColor Yellow
+    if (-not (Test-Path -LiteralPath $pythonwExe -PathType Leaf)) {
+        $failures.Add("GUI runtime is missing: $pythonwExe")
+        Write-Host "ERROR: GUI runtime is missing: $pythonwExe" -ForegroundColor Red
     }
 
     Write-Host "`n================ SETUP SUMMARY ================"
@@ -133,7 +160,6 @@ finally {
     Stop-Transcript | Out-Null
 }
 
-# Open the transcript after it has been closed so the final result is visible.
 try {
     Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + $logPath + '"') | Out-Null
 }
