@@ -14,7 +14,7 @@ try {
 
     $pythonVersion = '3.12.10'
     $installerUrl = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe'
-    $installerSha256 = '33e822de4b8d125329e9a0420e081f92c8e993659888cbe358fec68c8dfa20ea'
+    $installerSha256 = '67b5635e80ea51072b87941312d00ec8927c4db9ba18938f7ad2d27b328b95fb'
     $runtimeDir = Join-Path $InstallDir 'runtime\python'
     $pythonExe = Join-Path $runtimeDir 'python.exe'
 
