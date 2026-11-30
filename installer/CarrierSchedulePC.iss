@@ -46,26 +46,35 @@ var
   ResultCode: Integer;
   PowerShellPath: string;
   ScriptPath: string;
+  LogPath: string;
   Params: string;
 begin
   if CurStep = ssPostInstall then
   begin
     PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
     ScriptPath := ExpandConstant('{app}\install_dependencies.ps1');
+    LogPath := ExpandConstant('{%TEMP}') + '\CarrierSchedulePC-setup.log';
     Params := '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath +
       '" -InstallDir "' + ExpandConstant('{app}') + '"';
 
     if not Exec(PowerShellPath, Params, ExpandConstant('{app}'), SW_SHOW,
       ewWaitUntilTerminated, ResultCode) then
     begin
-      MsgBox('Không thể khởi chạy PowerShell để cài các thành phần cần thiết. Hãy kiểm tra Windows PowerShell rồi chạy lại installer.', mbError, MB_OK);
-      Abort;
+      MsgBox('Không thể khởi chạy PowerShell để cài thành phần phụ thuộc. Cài đặt ứng dụng vẫn tiếp tục; hãy mở log để xem chi tiết.', mbError, MB_OK);
+      LogPath := ExpandConstant('{tmp}') + '\CarrierSchedulePC-setup.log';
+    end
+    else if ResultCode <> 0 then
+    begin
+      MsgBox('Các file ứng dụng đã được cài, nhưng có lỗi khi cài Python/thư viện/Chromium. Hãy xem log và khắc phục trước khi chạy ứng dụng.', mbError, MB_OK);
     end;
 
-    if ResultCode <> 0 then
-    begin
-      MsgBox('Cài đặt chưa hoàn tất (mã lỗi ' + IntToStr(ResultCode) + '). Hãy kiểm tra cửa sổ PowerShell và thử chạy lại installer. File log nếu có: %TEMP%\CarrierSchedulePC-setup.log', mbError, MB_OK);
-      Abort;
-    end;
+    if FileExists(LogPath) then
+      Exec(ExpandConstant('{sys}\notepad.exe'), '"' + LogPath + '"',
+        ExpandConstant('{app}'), SW_SHOW, ewNoWait, ResultCode);
   end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
 end;
