@@ -5,11 +5,13 @@ Put this file in the same folder as all.py / one.py / ... (or pick the folder in
 Double-click it to open. Nothing to install: it only uses Python's built-in tkinter.
 
 It does exactly what you would type in CMD (py one.py --pol HPH --pod LAX ...), one carrier after
-another in the usual order (ONE, MSK, EMC, WHL, MATSON, HEDE, MSC, ZIM, CMA), and shows the output live.
+another in the usual order (ONE, MSK, EMC, WHL, MATSON, HEDE, MSC, ZIM), and shows the output live.
 """
 
 import json
 import os
+import re
+import time
 import shutil
 import subprocess
 import sys
@@ -26,13 +28,12 @@ LOG_FILE = HERE / "gui_log.txt"            # the Output window is saved here and
 LOG_KEEP = 3_000_000                        # characters of old log kept (only the very oldest is trimmed)
 
 SCRIPTS = {"ONE": "one.py", "MSK": "msk.py", "EMC": "emc.py", "WHL": "whl.py",
-           "MATSON": "matson.py", "HEDE": "hede.py", "MSC": "msc.py", "ZIM": "zim.py",
-           "CMA": "cma.py"}
+           "MATSON": "matson.py", "HEDE": "hede.py", "MSC": "msc.py", "COSCO": "cosco.py", "CMA": "cma.py", "ZIM": "zim.py"}
 POLS = ["HPH", "HCM"]
 PODS = ["LAX", "NYC", "SAV", "BAL", "HOU", "MIA"]
 SAILINGS = [("Default (as set per route)", "default"), ("Direct only (--dr)", "dr"),
             ("Transshipment only (--ts)", "ts"), ("Direct + TS (--include-ts)", "both")]
-PROFILES = ["browser_profile", "whl_profile", "msc_profile", "zim_profile", "cma_profile"]
+PROFILES = ["browser_profile", "whl_profile", "msc_profile", "zim_profile", "cosco_profile", "cma_profile"]
 CACHE_TOP = ["component_crx_cache", "extensions_crx_cache", "GPUPersistentCache", "GrShaderCache",
              "ShaderCache", "Crashpad", "BrowserMetrics", "OptimizationGuideModelsManifest",
              "segmentation_platform", "Safe Browsing", "DawnGraphiteCache", "DawnWebGPUCache",
@@ -114,7 +115,7 @@ class App(tk.Tk):
         self.v_xlsx = tk.StringVar(value=s.get("xlsx", "Schedule_template.xlsx"))
         self.v_car = {c: tk.BooleanVar(value=s.get("carriers", {}).get(c, True)) for c in SCRIPTS}
         sp, sd = s.get("pol", POLS), s.get("pod", PODS)
-        sp = [sp] if isinstance(sp, str) else sp
+        sp = [sp] if isinstance(sp, str) else sp          # settings saved by the older version
         sd = [sd] if isinstance(sd, str) else sd
         self.v_pol = {x: tk.BooleanVar(value=(x in sp) or sp == ["All"]) for x in POLS}
         self.v_pod = {x: tk.BooleanVar(value=(x in sd) or sd == ["All"]) for x in PODS}
@@ -129,9 +130,10 @@ class App(tk.Tk):
         self.v_keep_cache = tk.BooleanVar(value=s.get("keep_cache", False))
         self.v_zim_force = tk.BooleanVar(value=False)
         self.v_zim_no_profile = tk.BooleanVar(value=False)
-        self.v_font = tk.IntVar(value=s.get("font", 10))
-        self.v_space = tk.IntVar(value=s.get("space", 0))
+        self.v_font = tk.IntVar(value=s.get("font", 10))        # output text size
+        self.v_space = tk.IntVar(value=s.get("space", 0))       # extra pixels between output lines
 
+        # folders panel: open only the first time (or when a path no longer works)
         self.folders_open = not (SETTINGS_FILE.exists() and Path(self.v_scripts.get()).is_dir()
                                  and self.xlsx_path().exists())
         self.build_ui()
@@ -151,8 +153,8 @@ class App(tk.Tk):
         self.btn_stop = ttk.Button(tb, text="■  STOP", width=10, command=self.stop, state="disabled")
         self.btn_stop.pack(side="left", padx=4)
         ttk.Separator(tb, orient="vertical").pack(side="left", fill="y", padx=10)
-        self.btn_update_ws = ttk.Button(tb, text="Update worksheet", command=self.update_worksheet)
-        self.btn_update_ws.pack(side="left", padx=4)
+        self.btn_update_wb = ttk.Button(tb, text="Update workbook", command=self.update_workbook)
+        self.btn_update_wb.pack(side="left", padx=4)
         ttk.Button(tb, text="Clean browser cache", command=self.clean_cache).pack(side="left", padx=4)
         ttk.Button(tb, text="Open workbook", command=self.open_xlsx).pack(side="left", padx=4)
         ttk.Button(tb, text="Open work folder", command=self.open_work).pack(side="left", padx=4)
@@ -241,7 +243,7 @@ class App(tk.Tk):
         lf.rowconfigure(1, weight=1)
         lf.columnconfigure(0, weight=1)
         ctl = ttk.Frame(lf)
-        ctl.grid(row=0, column=0, columnspan=2, sticky="ew", padx=6, pady=(2, 0))
+        ctl.grid(row=0, column=0, columnspan=2, sticky="w", padx=6, pady=(2, 0))
         ttk.Label(ctl, text="Text size").pack(side="left")
         ttk.Spinbox(ctl, from_=7, to=28, width=4, textvariable=self.v_font,
                     command=self.apply_text_style).pack(side="left", padx=(4, 16))
@@ -249,28 +251,6 @@ class App(tk.Tk):
         ttk.Spinbox(ctl, from_=0, to=20, width=4, textvariable=self.v_space,
                     command=self.apply_text_style).pack(side="left", padx=(4, 16))
         ttk.Label(ctl, text="(also Ctrl + mouse wheel to zoom)", foreground="#888888").pack(side="left")
-
-        # ---- search bar inside Output header (right side)
-        self.v_search = tk.StringVar()
-        self.v_search_info = tk.StringVar(value="")
-        self.search_matches = []
-        self.search_idx = -1
-
-        sbox = ttk.Frame(ctl)
-        sbox.pack(side="right")
-        ttk.Label(sbox, textvariable=self.v_search_info, foreground="#666666").pack(side="left", padx=(0, 6))
-        ttk.Label(sbox, text="🔍 Search:").pack(side="left", padx=(0, 4))
-        self.ent_search = ttk.Entry(sbox, textvariable=self.v_search, width=26)
-        self.ent_search.pack(side="left", padx=(0, 3))
-        ttk.Button(sbox, text="▲", width=3, command=lambda: self.find_step(-1)).pack(side="left", padx=1)
-        ttk.Button(sbox, text="▼", width=3, command=lambda: self.find_step(1)).pack(side="left", padx=1)
-        ttk.Button(sbox, text="✕", width=3, command=self.clear_search).pack(side="left", padx=(1, 0))
-
-        self.ent_search.bind("<Return>", lambda e: self.find_step(-1 if (e.state & 0x1) else 1))
-        self.ent_search.bind("<Escape>", lambda e: self.clear_search())
-        self.v_search.trace_add("write", lambda *_: self.update_search(jump=True))
-        self.bind_all("<Control-f>", self.focus_search)
-        self.bind_all("<Control-F>", self.focus_search)
         self.log = tk.Text(lf, wrap="none", font=("Consolas", 10), undo=False)
         ysb = ttk.Scrollbar(lf, orient="vertical", command=self.log.yview)
         xsb = ttk.Scrollbar(lf, orient="horizontal", command=self.log.xview)
@@ -278,69 +258,12 @@ class App(tk.Tk):
         self.log.grid(row=1, column=0, sticky="nsew")
         ysb.grid(row=1, column=1, sticky="ns")
         xsb.grid(row=2, column=0, sticky="ew")
-        for w in ctl.winfo_children():
+        for w in ctl.winfo_children():          # typing a number + Enter / leaving the box also applies
             if isinstance(w, ttk.Spinbox):
                 w.bind("<Return>", lambda e: self.apply_text_style())
                 w.bind("<FocusOut>", lambda e: self.apply_text_style())
-        self.log.tag_configure("search_hit", background="#FFF176", foreground="#000000")
-        self.log.tag_configure("search_cur", background="#FF8F00", foreground="#FFFFFF")
         self.log.bind("<Control-MouseWheel>", self.zoom)
         self.apply_text_style()
-
-    # ------------------------------------------------------------------ log search
-    def focus_search(self, event=None):
-        self.ent_search.focus_set()
-        self.ent_search.selection_range(0, "end")
-        return "break"
-
-    def clear_search(self):
-        self.v_search.set("")
-        self.log.tag_remove("search_hit", "1.0", "end")
-        self.log.tag_remove("search_cur", "1.0", "end")
-        self.search_matches = []
-        self.search_idx = -1
-        self.v_search_info.set("")
-
-    def update_search(self, jump=True):
-        self.log.tag_remove("search_hit", "1.0", "end")
-        self.log.tag_remove("search_cur", "1.0", "end")
-        self.search_matches = []
-        self.search_idx = -1
-        q = self.v_search.get()
-        if not q:
-            self.v_search_info.set("")
-            return
-        pos = "1.0"
-        count_var = tk.IntVar()
-        while True:
-            idx = self.log.search(q, pos, stopindex="end", nocase=True, count=count_var)
-            if not idx or count_var.get() == 0:
-                break
-            end_idx = f"{idx}+{count_var.get()}c"
-            self.log.tag_add("search_hit", idx, end_idx)
-            self.search_matches.append((idx, end_idx))
-            pos = end_idx
-        if not self.search_matches:
-            self.v_search_info.set("0 matches")
-            return
-        if jump:
-            self.search_idx = len(self.search_matches) - 1
-            self._highlight_current()
-
-    def find_step(self, delta):
-        if not self.search_matches:
-            self.update_search(jump=True)
-            return
-        self.search_idx = (self.search_idx + delta) % len(self.search_matches)
-        self._highlight_current()
-
-    def _highlight_current(self):
-        self.log.tag_remove("search_cur", "1.0", "end")
-        if 0 <= self.search_idx < len(self.search_matches):
-            idx, end_idx = self.search_matches[self.search_idx]
-            self.log.tag_add("search_cur", idx, end_idx)
-            self.log.see(idx)
-            self.v_search_info.set(f"{self.search_idx + 1}/{len(self.search_matches)}")
 
     @staticmethod
     def _int(var, default):
@@ -400,10 +323,6 @@ class App(tk.Tk):
     def say(self, text):
         self.log.insert("end", text)
         self.log.see("end")
-        if getattr(self, "v_search", None) and self.v_search.get():
-            self.update_search(jump=False)
-            if self.search_matches:
-                self.v_search_info.set(f"{max(1, self.search_idx + 1)}/{len(self.search_matches)}")
         try:
             with open(LOG_FILE, "a", encoding="utf-8") as fh:
                 fh.write(text)
@@ -418,7 +337,7 @@ class App(tk.Tk):
             return
         if len(old) > LOG_KEEP:
             old = old[-LOG_KEEP:]
-            old = old[old.find("\n") + 1:]
+            old = old[old.find("\n") + 1:]            # start on a whole line
             try:
                 LOG_FILE.write_text(old, encoding="utf-8")
             except OSError:
@@ -510,7 +429,7 @@ class App(tk.Tk):
         self.stop_flag = False
         self.running = True
         self.btn_run.config(state="disabled")
-        self.btn_update_ws.config(state="disabled")
+        self.btn_update_wb.config(state="disabled")
         self.btn_stop.config(state="normal")
         threading.Thread(target=self.worker, args=(cfg, cmds), daemon=True).start()
 
@@ -544,15 +463,13 @@ class App(tk.Tk):
                     for line in self.proc.stdout:
                         ui(self.say, line)
                     rc = self.proc.wait()
-                except Exception as e:
+                except Exception as e:           # noqa
                     ui(self.say, f"Could not start {carrier}: {e}\n")
                     rc = -1
                 if self.stop_flag:
                     status.append((carrier, "stopped by you"))
                 elif rc == 0:
                     status.append((carrier, "OK"))
-                elif rc == 2:
-                    status.append((carrier, "CACHED - close Excel and click 'Update worksheet'"))
                 elif rc == 3:
                     status.append((carrier, "STOPPED - website blocked access; wait before running again"))
                 else:
@@ -567,7 +484,7 @@ class App(tk.Tk):
         self.running = False
         self.proc = None
         self.btn_run.config(state="normal")
-        self.btn_update_ws.config(state="normal")
+        self.btn_update_wb.config(state="normal")
         self.btn_stop.config(state="disabled")
         self.status.set("Finished" if not self.stop_flag else "Stopped")
 
@@ -576,7 +493,7 @@ class App(tk.Tk):
         p = self.proc
         if p and p.poll() is None:
             try:
-                if os.name == "nt":
+                if os.name == "nt":      # kill the script and the Chrome it opened
                     subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)],
                                    capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
                 else:
@@ -584,62 +501,6 @@ class App(tk.Tk):
             except Exception:
                 pass
             self.say("\n-- stopped by you --\n")
-
-    # ------------------------------------------------------------------ manual update worksheet
-    def update_worksheet(self):
-        if self.running:
-            messagebox.showinfo("Busy", "Wait until the current run is finished.")
-            return
-        work = Path(self.v_work.get())
-        xlsx = self.xlsx_path()
-        if not work.is_dir():
-            messagebox.showerror("Work folder", f"Folder not found:\n{work}")
-            return
-        if not xlsx.exists():
-            messagebox.showerror("Workbook", f"Workbook not found:\n{xlsx}")
-            return
-        sc_path = Path(self.v_scripts.get()) / "schedule_common.py"
-        if not sc_path.exists():
-            messagebox.showerror("Scripts folder", f"schedule_common.py not found in:\n{self.v_scripts.get()}")
-            return
-        py = python_exe()
-        if not py:
-            messagebox.showerror("Python not found", "Python is not installed (or not in PATH).")
-            return
-
-        cmd = [py, "-u", str(sc_path), "--xlsx", str(xlsx)]
-        if self.v_backup.get():
-            cmd.append("--backup")
-        if self.v_keep_raw.get():
-            cmd.append("--keep-raw")
-
-        self.running = True
-        self.btn_run.config(state="disabled")
-        self.btn_update_ws.config(state="disabled")
-        self.status.set("Updating worksheet...")
-        threading.Thread(target=self._update_worker, args=(str(work), cmd, xlsx.name), daemon=True).start()
-
-    def _update_worker(self, work_dir, cmd, xlsx_name):
-        ui = lambda f, *a: self.after(0, f, *a)
-        ui(self.say, "\n" + "=" * 60 + f"\nUPDATE WORKSHEET ({datetime.now():%Y-%m-%d %H:%M:%S})\n" + "=" * 60 + "\n")
-        rc = -1
-        try:
-            env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
-            flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-            self.proc = subprocess.Popen(cmd, cwd=work_dir, env=env, stdout=subprocess.PIPE,
-                                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                         text=True, encoding="utf-8", errors="replace",
-                                         creationflags=flags)
-            for line in self.proc.stdout:
-                ui(self.say, line)
-            rc = self.proc.wait()
-        except Exception as e:
-            ui(self.say, f"Error updating worksheet: {e}\n")
-        finally:
-            if rc == 2:
-                ui(messagebox.showwarning, "Excel is still open",
-                   f"Please close '{xlsx_name}' in Excel first, then click 'Update worksheet' again.")
-            ui(self.done)
 
     # ------------------------------------------------------------------ tools
     def clean_cache(self):
@@ -670,9 +531,129 @@ class App(tk.Tk):
             self.say(f"{prof}: {cnt} cache folder(s) deleted\n")
         self.say(f"Cache cleaned: {n} folder(s), {freed / 1048576:.1f} MB. Cookies and sessions kept.\n")
 
+    @staticmethod
+    def _parse_log_sailings(log_text):
+        """Parse sailing lines from log output into records grouped by carrier."""
+        carrier = None
+        pol = None
+        pod = None
+        by_carrier = {}
+        line_re = re.compile(
+            r"^\s{2,}([A-Z]{3})\s+([A-Z]{3})\s+(\S+)\s*->\s*(\S+)\s+(?:(\S+)\s+)?CY\s+(.*?)\s+SI\s+(.*?)\s+(direct|transshipment|t/s|\S+)\s+(.+)$"
+        )
+        hdr_re = re.compile(r"^([A-Z]{3})\s*->\s*([A-Z]{3})\b")
+        for raw_line in log_text.splitlines():
+            s = raw_line.strip()
+            if s.startswith("Carrier :"):
+                carrier = s.split(":", 1)[1].strip().upper()
+                continue
+            if s in SCRIPTS:
+                carrier = s
+                continue
+            mh = hdr_re.match(s)
+            if mh:
+                pol, pod = mh.group(1).upper(), mh.group(2).upper()
+                continue
+            m = line_re.match(raw_line)
+            if m and carrier:
+                r_pol, r_pod, etd, eta, tt, cy, si, routing, vv = m.groups()
+                rec = {
+                    "carrier": carrier,
+                    "pol": (r_pol or pol or "").upper(),
+                    "pod": (r_pod or pod or "").upper(),
+                    "etd": etd.strip(),
+                    "eta": eta.strip(),
+                    "transit": (tt or "").strip(),
+                    "cy": cy.strip(),
+                    "si": si.strip(),
+                    "routing": routing.strip(),
+                    "vessel_voyage": vv.strip(),
+                }
+                by_carrier.setdefault(carrier, []).append(rec)
+        return by_carrier
+
+    def update_workbook(self):
+        if self.running:
+            messagebox.showinfo("Busy", "Wait until the current run is finished.")
+            return
+        try:
+            cfg = self.config()
+        except ValueError as e:
+            messagebox.showerror("Check the settings", str(e))
+            return
+        xlsx = Path(cfg["xlsx"])
+        if not xlsx.exists():
+            messagebox.showerror("Workbook", f"Workbook not found:\n{xlsx}")
+            return
+
+        log_text = self.log.get("1.0", "end-1c")
+        by_carrier = self._parse_log_sailings(log_text)
+        total_rows = sum(len(v) for v in by_carrier.values())
+        if total_rows == 0:
+            messagebox.showwarning("No sailings in log", "No parsed sailing rows were found in the Output log.")
+            return
+
+        try:
+            import openpyxl
+        except ImportError:
+            messagebox.showerror("Missing openpyxl", "openpyxl is required to update the workbook.")
+            return
+
+        while True:
+            try:
+                if cfg["backup"] and not cfg["dry"]:
+                    bdir = Path(cfg["work"]) / "backups"
+                    bdir.mkdir(exist_ok=True)
+                    bp = bdir / f"{xlsx.stem}_{datetime.now():%Y%m%d_%H%M%S}_before_update.xlsx"
+                    shutil.copy2(xlsx, bp)
+                    self.say(f"Backup: {bp}\n")
+
+                if not cfg["dry"]:
+                    wb = openpyxl.load_workbook(xlsx)
+                    written_summary = []
+                    for car, recs in by_carrier.items():
+                        sheet_name = car if car in wb.sheetnames else wb.sheetnames[0]
+                        ws = wb[sheet_name]
+                        existing = {
+                            tuple(str(c or "").strip() for c in row[:10])
+                            for row in ws.iter_rows(min_row=2, values_only=True)
+                        }
+                        added = 0
+                        for r in recs:
+                            vals = (
+                                r["carrier"], r["pol"], r["pod"], r["etd"], r["eta"],
+                                r["transit"], r["cy"], r["si"], r["routing"], r["vessel_voyage"]
+                            )
+                            if vals not in existing:
+                                ws.append(list(vals))
+                                existing.add(vals)
+                                added += 1
+                        written_summary.append(f"{sheet_name}: {added} row(s) added")
+                    wb.save(xlsx)
+                    self.say(f"\nUpdated {xlsx.name} from log ({', '.join(written_summary)}).\n")
+                    self.status.set("Workbook updated from log")
+                else:
+                    self.say(f"\nDry run - {total_rows} sailing row(s) ready from log; workbook not changed.\n")
+                    self.status.set("Dry run complete")
+                break
+            except PermissionError:
+                self.say(f"[!] {xlsx.name} is open in Excel. Close it now - retrying in 3s...\n")
+                retry = messagebox.askretrycancel(
+                    "Workbook locked",
+                    f"{xlsx.name} is open in Excel.\nClose it now and click Retry, or Cancel to abort."
+                )
+                if not retry:
+                    self.status.set("Update cancelled (file open)")
+                    break
+                time.sleep(3)
+            except Exception as e:
+                messagebox.showerror("Update workbook", str(e))
+                self.status.set("Update error")
+                break
+
     def open_path(self, p):
         try:
-            os.startfile(str(p))
+            os.startfile(str(p))             # Windows
         except AttributeError:
             subprocess.Popen(["xdg-open", str(p)])
         except OSError as e:

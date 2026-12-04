@@ -1,6 +1,6 @@
 """
 all.py - run all carrier scripts one after another:
-             ONE, MSK, EMC, WHL, MATSON, HEDE, MSC first (no human check), ZIM last (may need a human check).
+             ONE, MSK, EMC, WHL, MATSON, HEDE, MSC, COSCO first, CMA & ZIM (may need human verification).
 
 Runs each carrier with the same options (no backup copy is made).
 If one carrier fails, the others still run.
@@ -28,8 +28,9 @@ SCRIPTS = {"ONE": "one.py",
            "MATSON": "matson.py",
            "HEDE": "hede.py",
            "MSC": "msc.py",
-           "ZIM": "zim.py",
-           "CMA": "cma.py"}
+           "COSCO": "cosco.py",
+           "CMA": "cma.py",
+           "ZIM": "zim.py"}       # may ask for a human check - keep last
 
 
 def main():
