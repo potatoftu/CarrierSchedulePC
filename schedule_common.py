@@ -1,5 +1,5 @@
 """
-schedule_common.py - shared code for one.py, msk.py, emc.py, whl.py, matson.py, hede.py, msc.py, zim.py, cma.py
+schedule_common.py - shared code for one.py, msk.py, emc.py, whl.py, matson.py, hede.py, msc.py, zim.py, cma.py, cosco.py
 (also supports applying cached/raw search results manually via: py schedule_common.py)
 
 Workbook layout
@@ -28,7 +28,7 @@ from pathlib import Path
 
 _RUN_START = time.time() - 2      # raw files saved after this moment belong to the current run
 PENDING_FILE = "pending_updates.json"
-ALL_CARRIERS = ["ONE", "MSK", "EMC", "WHL", "MATSON", "HEDE", "MSC", "ZIM", "CMA"]
+ALL_CARRIERS = ["ONE", "MSK", "EMC", "WHL", "MATSON", "HEDE", "MSC", "ZIM", "CMA", "COSCO"]
 
 TEMPLATE_SHEET = "Schedule"
 C_POL, C_POD, C_CARRIER, C_VSL, C_ETD, C_ETA, C_TT, C_CY, C_SI, C_TSPORT, C_SVC = range(1, 12)
@@ -42,12 +42,12 @@ FALLBACK_FORMATS = {C_ETD: "d\\-mmm", C_ETA: "d\\-mmm", C_TT: 'General" days"',
 
 # ----------------------------------------------------------------- small helpers
 def norm(s):
-    return re.sub(r"\s+", " ", str(s or "")).strip().upper()
+    return re.sub(r"\\s+", " ", str(s or "")).strip().upper()
 
 
 def vessel_key(s):
     """Vessel & Voyage for matching old and new rows: ignores notes like "[POD Long Beach]"."""
-    return norm(re.sub(r"\[[^\]]*\]", " ", str(s or "")))
+    return norm(re.sub(r"\\[[^\\]]*\\]", " ", str(s or "")))
 
 
 def day(dt):
@@ -270,7 +270,7 @@ def _write_rows(ws, pol, pod, rows, styles, carrier, window=None, kind=None):
         r = i + 2
         for c in range(1, NCOL + 1):
             val = vals[c - 1]
-            if c == C_TT and (val is None or re.fullmatch(r"=F\d+-E\d+", str(val))):
+            if c == C_TT and (val is None or re.fullmatch(r"=F\\d+-E\\d+", str(val))):
                 val = f"=F{r}-E{r}"
             cell = ws.cell(r, c)
             cell.value = val
@@ -522,7 +522,7 @@ def _recover_from_raw(xlsx, backup=False, keep_raw=False):
     """Fallback: re-parse the latest batch of raw_<CARRIER> files if pending_updates.json does not exist."""
     work_dir = Path(xlsx).resolve().parent
     any_written = False
-    ts_re = re.compile(r"_(\d{8}_\d{6})(?:_routings)?\.(?:json|html|pdf)$", re.I)
+    ts_re = re.compile(r"_(\\d{8}_\\d{6})(?:_routings)?\\.(?:json|html|pdf)$", re.I)
 
     for idx, carrier in enumerate(ALL_CARRIERS):
         raw_dir = work_dir / f"raw_{carrier}"
@@ -605,12 +605,15 @@ def _recover_from_raw(xlsx, backup=False, keep_raw=False):
                 elif carrier == "MATSON":
                     import pdfplumber
                     with pdfplumber.open(str(f)) as pdf:
-                        txt = "\n".join(p.extract_text() or "" for p in pdf.pages)
+                        txt = "\\n".join(p.extract_text() or "" for p in pdf.pages)
                     for (r_pol, r_pod) in rules:
                         if r_pol == my_pol:
                             r_rows, _, _, _ = mod.parse_text(txt, r_pol, r_pod, start, end)
                             grouped.setdefault((r_pol, r_pod), []).extend(r_rows)
                     continue
+                elif carrier == "COSCO":
+                    body = json.loads(f.read_text(encoding="utf-8"))
+                    parsed = mod.parse(body, my_pol, my_pod, ts, start)
                 else:
                     continue
             except Exception as e:
