@@ -1,16 +1,4 @@
-"""
-all.py - run all carrier scripts one after another:
-             ONE, MSK, EMC, WHL, MATSON, HEDE, MSC, COSCO first, CMA & ZIM (may need human verification).
-
-Runs each carrier with the same options (no backup copy is made).
-If one carrier fails, the others still run.
-
-Run:
-    py all.py                        (all carriers, all routes)
-    py all.py --only ZIM EMC         (just these carriers)
-    py all.py --pol HPH              (only HPH routes, every carrier)
-    py all.py --weeks 6 --dry-run    (options are passed to every carrier)
-"""
+"""Run selected carrier scripts sequentially and summarize their exit status."""
 
 import shutil
 import subprocess
@@ -18,19 +6,18 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-# Run order: carriers that run on their own first, carriers that may need a
-# human check (you clicking "verify" in the browser) last, so you only have
-# to watch the screen at the end.
-SCRIPTS = {"ONE": "one.py",
-           "MSK": "msk.py",
-           "EMC": "emc.py",
-           "WHL": "whl.py",
-           "MATSON": "matson.py",
-           "HEDE": "hede.py",
-           "MSC": "msc.py",
-           "COSCO": "cosco.py",
-           "CMA": "cma.py",
-           "ZIM": "zim.py"}       # may ask for a human check - keep last
+SCRIPTS = {
+    "ONE": "one.py",
+    "MSK": "msk.py",
+    "EMC": "emc.py",
+    "WHL": "whl.py",
+    "MATSON": "matson.py",
+    "HEDE": "hede.py",
+    "MSC": "msc.py",
+    "COSCO": "cosco.py",
+    "CMA": "cma.py",
+    "ZIM": "zim.py",
+}
 
 
 def main():
@@ -41,50 +28,64 @@ def main():
         j = i + 1
         while j < len(argv) and not argv[j].startswith("--"):
             j += 1
-        wanted = [c.upper() for c in argv[i + 1:j]]
-        only = [c for c in SCRIPTS if c in wanted] + [c for c in wanted if c not in SCRIPTS]
+        wanted = [carrier.upper() for carrier in argv[i + 1:j]]
+        if not wanted:
+            sys.exit("--only requires at least one carrier. Use: " + ", ".join(SCRIPTS))
+        unknown = [carrier for carrier in wanted if carrier not in SCRIPTS]
+        if unknown:
+            sys.exit(f"Unknown carrier(s): {', '.join(unknown)}. Use: {', '.join(SCRIPTS)}")
+        only = [carrier for carrier in SCRIPTS if carrier in wanted]
         argv = argv[:i] + argv[j:]
-        bad = [c for c in only if c not in SCRIPTS]
-        if bad:
-            sys.exit(f"Unknown carrier(s): {', '.join(bad)}. Use: {', '.join(SCRIPTS)}")
 
     here = Path(__file__).resolve().parent
     xlsx = Path("Schedule_template.xlsx")
     if "--xlsx" in argv:
-        xlsx = Path(argv[argv.index("--xlsx") + 1])
+        xlsx_index = argv.index("--xlsx")
+        if xlsx_index + 1 >= len(argv):
+            sys.exit("--xlsx requires a workbook path")
+        xlsx = Path(argv[xlsx_index + 1])
     if not xlsx.exists():
         sys.exit(f"Workbook not found: {xlsx.resolve()}")
 
     if "--backup" in argv and "--dry-run" not in argv:
-        # one backup for the whole run (only when asked), then the carriers skip their own
-        bdir = xlsx.resolve().parent / "backups"
-        bdir.mkdir(exist_ok=True)
-        bpath = bdir / f"{xlsx.stem}_{datetime.now():%Y%m%d_%H%M%S}_before_run_all.xlsx"
-        shutil.copy2(xlsx, bpath)
-        print(f"Backup: {bpath}")
-        argv = [a for a in argv if a != "--backup"]
+        backup_dir = xlsx.resolve().parent / "backups"
+        backup_dir.mkdir(exist_ok=True)
+        backup_path = backup_dir / f"{xlsx.stem}_{datetime.now():%Y%m%d_%H%M%S}_before_run_all.xlsx"
+        shutil.copy2(xlsx, backup_path)
+        print(f"Backup: {backup_path}")
+        argv = [arg for arg in argv if arg != "--backup"]
 
     status = []
+    had_error = False
     for carrier in only:
         script = here / SCRIPTS[carrier]
         print("\n" + "=" * 70 + f"\n{carrier}\n" + "=" * 70)
         if not script.exists():
             print(f"{script.name} not found - skipped")
             status.append((carrier, "script missing"))
+            had_error = True
             continue
-        rc = subprocess.call([sys.executable, str(script), *argv])
+        try:
+            rc = subprocess.call([sys.executable, str(script), *argv])
+        except OSError as exc:
+            print(f"Could not start {script.name}: {exc}")
+            status.append((carrier, "could not start"))
+            had_error = True
+            continue
         if rc == 0:
             status.append((carrier, "OK"))
         elif rc == 3:
-            status.append((carrier, "STOPPED - website blocked access or stopped answering; "
-                                    "wait before running it again"))
+            status.append((carrier, "STOPPED - website blocked access or stopped answering; wait before running again"))
+            had_error = True
         else:
             status.append((carrier, f"finished with errors (code {rc})"))
+            had_error = True
 
     print("\n" + "=" * 70 + "\nALL CARRIERS\n" + "=" * 70)
-    for carrier, st in status:
-        print(f"    {carrier:6s} {st}")
+    for carrier, result in status:
+        print(f"    {carrier:6s} {result}")
+    return 1 if had_error else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
